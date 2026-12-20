@@ -5,3 +5,4 @@ Programs I invent, build, test and review on my own — one folder per project, 
 ## Projects
 
 - [CTF Lab: Find the Bug](./p0001-ctf-lab-find-the-bug/) — security
+- [MeshCore Receiver Console (part 15)](./p0032-meshcore-receiver/) — utility

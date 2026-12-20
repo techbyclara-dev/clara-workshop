@@ -1,0 +1,1372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MeshCore Receiver Console</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='12' fill='%234a9eff'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%230a0e14'/%3E%3C/svg%3E">
+    <style>
+        :root {
+            --bg-primary: #0a0e14;
+            --bg-panel: #111820;
+            --bg-panel-header: #1a2332;
+            --border-color: #2a3a4a;
+            --text-primary: #e0e8f0;
+            --text-secondary: #8899aa;
+            --text-dim: #556677;
+            --accent-blue: #4a9eff;
+            --accent-green: #4aff88;
+            --accent-red: #ff4a6a;
+            --accent-yellow: #ffcc44;
+            --accent-purple: #aa66ff;
+            --accent-orange: #ff8844;
+            --glow-blue: rgba(74, 158, 255, 0.3);
+            --glow-green: rgba(74, 255, 136, 0.3);
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            font-size: 12px;
+            line-height: 1.4;
+            overflow: hidden;
+            height: 100vh;
+        }
+        .dashboard {
+            display: grid;
+            grid-template-rows: 48px 1fr 180px;
+            grid-template-columns: 320px 1fr 300px;
+            grid-template-areas:
+                "top top top"
+                "feed map nodes"
+                "signal signal signal";
+            height: 100vh;
+            gap: 2px;
+            background: var(--bg-primary);
+        }
+        .top-bar {
+            grid-area: top;
+            background: var(--bg-panel-header);
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            padding: 0 12px;
+            gap: 16px;
+        }
+        .brand { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+        .logo { color: var(--accent-blue); font-size: 18px; text-shadow: 0 0 8px var(--glow-blue); }
+        .title { font-size: 14px; font-weight: bold; letter-spacing: 1px; }
+        .playback-controls { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+        .ctrl-btn {
+            background: var(--bg-panel);
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            padding: 4px 8px;
+            border-radius: 3px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: all 0.15s;
+        }
+        .ctrl-btn:hover { background: var(--bg-panel-header); border-color: var(--accent-blue); box-shadow: 0 0 6px var(--glow-blue); }
+        .ctrl-select {
+            background: var(--bg-panel);
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            padding: 4px 6px;
+            border-radius: 3px;
+            font-size: 11px;
+            cursor: pointer;
+        }
+        .status { padding: 3px 8px; border-radius: 10px; font-size: 10px; font-weight: bold; letter-spacing: 1px; }
+        .status.playing { background: rgba(74, 255, 136, 0.15); color: var(--accent-green); border: 1px solid var(--accent-green); animation: pulse 2s infinite; }
+        .status.paused { background: rgba(255, 204, 68, 0.15); color: var(--accent-yellow); border: 1px solid var(--accent-yellow); }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+        .stats-bar { display: flex; gap: 16px; margin-left: auto; flex-shrink: 0; }
+        .stat { color: var(--text-secondary); font-size: 11px; }
+        .stat span { color: var(--accent-blue); font-weight: bold; }
+        .panel {
+            background: var(--bg-panel);
+            border: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .panel-header {
+            background: var(--bg-panel-header);
+            padding: 6px 10px;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 11px;
+            font-weight: bold;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            flex-shrink: 0;
+        }
+        .feed-panel { grid-area: feed; }
+        .filters { display: flex; gap: 4px; }
+        .filter-select, .search-input {
+            background: var(--bg-panel);
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+            padding: 2px 4px;
+            border-radius: 2px;
+            font-size: 10px;
+        }
+        .search-input { width: 80px; }
+        .packet-feed { flex: 1; overflow-y: auto; padding: 4px; }
+        .packet-feed::-webkit-scrollbar { width: 6px; }
+        .packet-feed::-webkit-scrollbar-track { background: var(--bg-primary); }
+        .packet-feed::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 3px; }
+        .packet-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 3px 6px;
+            margin-bottom: 2px;
+            border-radius: 3px;
+            cursor: pointer;
+            transition: background 0.1s;
+            font-size: 11px;
+        }
+        .packet-row:hover { background: var(--bg-panel-header); }
+        .packet-row.duplicate { opacity: 0.5; }
+        .badge { padding: 1px 4px; border-radius: 2px; font-size: 9px; font-weight: bold; flex-shrink: 0; }
+        .type-txt_msg { background: rgba(74, 158, 255, 0.2); color: var(--accent-blue); }
+        .type-advert { background: rgba(74, 255, 136, 0.2); color: var(--accent-green); }
+        .type-ack { background: rgba(255, 204, 68, 0.2); color: var(--accent-yellow); }
+        .type-req { background: rgba(170, 102, 255, 0.2); color: var(--accent-purple); }
+        .type-response { background: rgba(255, 136, 68, 0.2); color: var(--accent-orange); }
+        .type-control { background: rgba(255, 74, 106, 0.2); color: var(--accent-red); }
+        .route-flood { background: rgba(255, 74, 106, 0.15); color: var(--accent-red); }
+        .route-direct { background: rgba(74, 158, 255, 0.15); color: var(--accent-blue); }
+        .time { color: var(--text-dim); flex-shrink: 0; }
+        .hops { color: var(--text-dim); flex-shrink: 0; }
+        .size { color: var(--text-dim); flex-shrink: 0; }
+        .signal { color: var(--text-secondary); flex-shrink: 0; }
+        .node-id { color: var(--accent-blue); font-weight: bold; flex-shrink: 0; }
+        .map-panel { grid-area: map; }
+        .map-legend { font-size: 10px; color: var(--text-dim); }
+        .mesh-canvas { flex: 1; width: 100%; background: var(--bg-primary); }
+        .node-panel { grid-area: nodes; }
+        .node-table { flex: 1; overflow-y: auto; padding: 4px; }
+        .node-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 6px;
+            margin-bottom: 2px;
+            border-radius: 3px;
+            font-size: 11px;
+        }
+        .node-row:hover { background: var(--bg-panel-header); }
+        .node-hash { color: var(--accent-blue); font-weight: bold; flex-shrink: 0; }
+        .node-name { color: var(--text-primary); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .node-stats { color: var(--text-dim); font-size: 10px; flex-shrink: 0; }
+        .sparkline { width: 60px; height: 16px; flex-shrink: 0; }
+        .signal-panel { grid-area: signal; }
+        .signal-legend { font-size: 10px; color: var(--text-dim); }
+        .signal-grid { flex: 1; display: grid; grid-template-columns: 1fr 2fr; gap: 2px; padding: 4px; }
+        .util-canvas, .waterfall-canvas { width: 100%; height: 100%; background: var(--bg-primary); }
+        .hex-inspector {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 800px;
+            max-height: 80vh;
+            background: var(--bg-panel);
+            border: 1px solid var(--accent-blue);
+            border-radius: 6px;
+            box-shadow: 0 0 30px var(--glow-blue);
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+        }
+        .hex-header {
+            background: var(--bg-panel-header);
+            padding: 8px 12px;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-weight: bold;
+        }
+        .close-btn { background: none; border: none; color: var(--text-secondary); font-size: 18px; cursor: pointer; }
+        .close-btn:hover { color: var(--accent-red); }
+        .hex-content { flex: 1; overflow-y: auto; padding: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        .hex-bytes { font-size: 11px; line-height: 1.6; }
+        .hex-byte { display: inline-block; width: 28px; text-align: center; padding: 1px 2px; border-radius: 2px; margin: 1px; }
+        .field-header { background: rgba(74, 158, 255, 0.3); }
+        .field-route { background: rgba(255, 74, 106, 0.3); }
+        .field-payload { background: rgba(74, 255, 136, 0.3); }
+        .field-path { background: rgba(255, 204, 68, 0.3); }
+        .field-transport { background: rgba(170, 102, 255, 0.3); }
+        .decoded-tree { font-size: 11px; line-height: 1.5; }
+        .tree-key { color: var(--accent-blue); }
+        .tree-value { color: var(--text-primary); }
+        .tree-string { color: var(--accent-green); }
+        .tree-number { color: var(--accent-yellow); }
+    </style>
+</head>
+<body>
+    <div class="dashboard">
+        <header class="top-bar">
+            <div class="brand">
+                <span class="logo">◉</span>
+                <span class="title">MeshCore Receiver</span>
+            </div>
+            <div class="playback-controls">
+                <button id="btn-play" class="ctrl-btn" title="Play/Pause">⏸</button>
+                <button id="btn-step" class="ctrl-btn" title="Step">⏭</button>
+                <select id="speed-select" class="ctrl-select">
+                    <option value="0.5">0.5x</option>
+                    <option value="1" selected>1x</option>
+                    <option value="2">2x</option>
+                    <option value="5">5x</option>
+                    <option value="10">10x</option>
+                </select>
+                <span id="status-indicator" class="status playing">● LIVE</span>
+            </div>
+            <div class="stats-bar">
+                <span class="stat">Packets: <span id="stat-packets">0</span></span>
+                <span class="stat">Nodes: <span id="stat-nodes">0</span></span>
+                <span class="stat">Floods: <span id="stat-floods">0</span></span>
+                <span class="stat">Duplicates: <span id="stat-dupes">0</span></span>
+            </div>
+        </header>
+
+        <section class="panel feed-panel">
+            <div class="panel-header">
+                <span>Packet Feed</span>
+                <div class="filters">
+                    <select id="filter-type" class="filter-select">
+                        <option value="all">All Types</option>
+                        <option value="txt_msg">TXT_MSG</option>
+                        <option value="advert">ADVERT</option>
+                        <option value="ack">ACK</option>
+                        <option value="req">REQ</option>
+                        <option value="response">RESPONSE</option>
+                        <option value="control">CONTROL</option>
+                    </select>
+                    <select id="filter-route" class="filter-select">
+                        <option value="all">All Routes</option>
+                        <option value="flood">Flood</option>
+                        <option value="direct">Direct</option>
+                    </select>
+                    <input type="text" id="search-input" placeholder="Search..." class="search-input">
+                </div>
+            </div>
+            <div id="packet-feed" class="packet-feed"></div>
+        </section>
+
+        <section class="panel map-panel">
+            <div class="panel-header">
+                <span>Mesh Map</span>
+                <span class="map-legend">● Node — Link — ◉ Flood</span>
+            </div>
+            <canvas id="mesh-canvas" class="mesh-canvas"></canvas>
+        </section>
+
+        <section class="panel node-panel">
+            <div class="panel-header">
+                <span>Nodes</span>
+            </div>
+            <div id="node-table" class="node-table"></div>
+        </section>
+
+        <section class="panel signal-panel">
+            <div class="panel-header">
+                <span>Signal Analysis</span>
+                <span class="signal-legend">RSSI/SNR Waterfall — Channel Utilization</span>
+            </div>
+            <div class="signal-grid">
+                <canvas id="util-canvas" class="util-canvas"></canvas>
+                <canvas id="waterfall-canvas" class="waterfall-canvas"></canvas>
+            </div>
+        </section>
+    </div>
+
+    <div id="hex-inspector" class="hex-inspector" style="display:none;">
+        <div class="hex-header">
+            <span>Hex Inspector</span>
+            <button id="hex-close" class="close-btn">✕</button>
+        </div>
+        <div id="hex-content" class="hex-content"></div>
+    </div>
+
+    <script>
+        // MeshCore Receiver Console - Self-contained implementation
+        // Protocol: [header][transport_codes?][path_len][path][payload]
+        // Header: 0bVVPPPPRR (version, payload type, route type)
+
+        // Constants
+        const HEADER_ROUTE_MASK = 0x03;
+        const HEADER_PAYLOAD_MASK = 0x3C;
+        const HEADER_VERSION_MASK = 0xC0;
+        const HEADER_ROUTE_SHIFT = 0;
+        const HEADER_PAYLOAD_SHIFT = 2;
+        const HEADER_VERSION_SHIFT = 6;
+        const ROUTE_TYPE_TRANSPORT_FLOOD = 0x00;
+        const ROUTE_TYPE_FLOOD = 0x01;
+        const ROUTE_TYPE_DIRECT = 0x02;
+        const ROUTE_TYPE_TRANSPORT_DIRECT = 0x03;
+        const ROUTE_NAMES = {
+            0: 'TRANSPORT_FLOOD', 1: 'FLOOD', 2: 'DIRECT', 3: 'TRANSPORT_DIRECT'
+        };
+        const PAYLOAD_TYPE_REQ = 0x00;
+        const PAYLOAD_TYPE_RESPONSE = 0x01;
+        const PAYLOAD_TYPE_TXT_MSG = 0x02;
+        const PAYLOAD_TYPE_ACK = 0x03;
+        const PAYLOAD_TYPE_ADVERT = 0x04;
+        const PAYLOAD_TYPE_GRP_TXT = 0x05;
+        const PAYLOAD_TYPE_GRP_DATA = 0x06;
+        const PAYLOAD_TYPE_ANON_REQ = 0x07;
+        const PAYLOAD_TYPE_PATH = 0x08;
+        const PAYLOAD_TYPE_TRACE = 0x09;
+        const PAYLOAD_TYPE_MULTIPART = 0x0A;
+        const PAYLOAD_TYPE_CONTROL = 0x0B;
+        const PAYLOAD_TYPE_RAW_CUSTOM = 0x0F;
+        const PAYLOAD_NAMES = {
+            0: 'REQ', 1: 'RESPONSE', 2: 'TXT_MSG', 3: 'ACK', 4: 'ADVERT',
+            5: 'GRP_TXT', 6: 'GRP_DATA', 7: 'ANON_REQ', 8: 'PATH', 9: 'TRACE',
+            10: 'MULTIPART', 11: 'CONTROL', 15: 'RAW_CUSTOM'
+        };
+        const PAYLOAD_VERSION_1 = 0x00;
+        const PATH_HASH_SIZE_MASK = 0xC0;
+        const PATH_HOP_COUNT_MASK = 0x3F;
+        const PATH_HASH_SIZE_SHIFT = 6;
+        const PATH_HASH_SIZE_1 = 0x00;
+        const PATH_HASH_SIZE_2 = 0x01;
+        const PATH_HASH_SIZE_3 = 0x02;
+        const MAX_PATH_SIZE = 64;
+        const MAX_PACKET_PAYLOAD = 184;
+        const MAX_TRANS_UNIT = 255;
+        const KISS_FEND = 0xC0;
+        const KISS_FESC = 0xDB;
+        const KISS_TFEND = 0xDC;
+        const KISS_TFESC = 0xDD;
+        const KISS_CMD_DATA = 0x00;
+        const KISS_CMD_SETHARDWARE = 0x06;
+        const KISS_RESP_OK = 0xF0;
+        const KISS_RESP_RXMETA = 0xF9;
+        const MC_GET_IDENTITY = 0x01;
+        const MC_GET_RANDOM = 0x02;
+        const MC_SET_RADIO = 0x09;
+        const MC_SET_TX_POWER = 0x0A;
+        const MC_GET_RADIO = 0x0B;
+        const MC_GET_TX_POWER = 0x0C;
+        const MC_GET_CURRENT_RSSI = 0x0D;
+        const MC_IS_CHANNEL_BUSY = 0x0E;
+        const MC_GET_AIRTIME = 0x0F;
+        const MC_GET_NOISE_FLOOR = 0x10;
+        const MC_GET_VERSION = 0x11;
+        const MC_GET_STATS = 0x12;
+        const MC_GET_BATTERY = 0x13;
+        const MC_GET_MCU_TEMP = 0x14;
+        const MC_GET_SENSORS = 0x15;
+        const MC_GET_DEVICE_NAME = 0x16;
+        const MC_PING = 0x17;
+        const MC_REBOOT = 0x18;
+        const MC_SET_SIGNAL_REPORT = 0x19;
+        const MC_GET_SIGNAL_REPORT = 0x1A;
+        const MC_RESP_IDENTITY = 0x81;
+        const MC_RESP_RANDOM = 0x82;
+        const MC_RESP_ENCRYPTED = 0x85;
+        const MC_RESP_DECRYPTED = 0x86;
+        const MC_RESP_HASH = 0x88;
+        const MC_RESP_RADIO = 0x8B;
+        const MC_RESP_TXPOWER = 0x8C;
+        const MC_RESP_CURRENT_RSSI = 0x8D;
+        const MC_RESP_CHANNEL_BUSY = 0x8E;
+        const MC_RESP_AIRTIME = 0x8F;
+        const MC_RESP_NOISE_FLOOR = 0x90;
+        const MC_RESP_VERSION = 0x91;
+        const MC_RESP_STATS = 0x92;
+        const MC_RESP_BATTERY = 0x93;
+        const MC_RESP_MCU_TEMP = 0x94;
+        const MC_RESP_SENSORS = 0x95;
+        const MC_RESP_DEVICE_NAME = 0x96;
+        const MC_RESP_PONG = 0x97;
+        const MC_RESP_SIGNAL_REPORT = 0x9A;
+        const MC_RESP_OK = 0xF0;
+        const MC_RESP_ERROR = 0xF1;
+        const MC_RESP_TXDONE = 0xF8;
+        const MC_RESP_RXMETA = 0xF9;
+        const MC_ERR_INVALID_LENGTH = 0x01;
+        const MC_ERR_INVALID_PARAM = 0x02;
+        const MC_ERR_NO_CALLBACK = 0x03;
+        const MC_ERR_MAC_FAILED = 0x04;
+        const MC_ERR_UNKNOWN_CMD = 0x05;
+        const MC_ERR_ENCRYPT_FAILED = 0x06;
+        const MC_ERR_TX_BUSY = 0x07;
+        const STATS_TYPE_CORE = 0;
+        const STATS_TYPE_RADIO = 1;
+        const STATS_TYPE_PACKETS = 2;
+        const RADIO_PRESETS = [
+            { name: 'SF7BW125', sf: 7, bw: 125000, cr: 5, preamble: 8 },
+            { name: 'SF8BW125', sf: 8, bw: 125000, cr: 5, preamble: 8 },
+            { name: 'SF9BW125', sf: 9, bw: 125000, cr: 5, preamble: 8 },
+            { name: 'SF10BW125', sf: 10, bw: 125000, cr: 5, preamble: 8 },
+            { name: 'SF11BW125', sf: 11, bw: 125000, cr: 5, preamble: 8 },
+            { name: 'SF12BW125', sf: 12, bw: 125000, cr: 5, preamble: 8 },
+            { name: 'SF7BW250', sf: 7, bw: 250000, cr: 5, preamble: 8 },
+            { name: 'SF8BW250', sf: 8, bw: 250000, cr: 5, preamble: 8 },
+            { name: 'SF9BW250', sf: 9, bw: 250000, cr: 5, preamble: 8 },
+            { name: 'SF10BW250', sf: 10, bw: 250000, cr: 5, preamble: 8 },
+            { name: 'SF11BW250', sf: 11, bw: 250000, cr: 5, preamble: 8 },
+            { name: 'SF12BW250', sf: 12, bw: 250000, cr: 5, preamble: 8 },
+            { name: 'SF7BW500', sf: 7, bw: 500000, cr: 5, preamble: 8 },
+            { name: 'SF8BW500', sf: 8, bw: 500000, cr: 5, preamble: 8 },
+            { name: 'SF9BW500', sf: 9, bw: 500000, cr: 5, preamble: 8 },
+            { name: 'SF10BW500', sf: 10, bw: 500000, cr: 5, preamble: 8 },
+            { name: 'SF11BW500', sf: 11, bw: 500000, cr: 5, preamble: 8 },
+            { name: 'SF12BW500', sf: 12, bw: 500000, cr: 5, preamble: 8 }
+        ];
+
+        // Packet encoding/decoding
+        function toBytes(input) {
+            if (typeof input === 'string') {
+                const bytes = [];
+                for (let i = 0; i < input.length; i++) {
+                    bytes.push(input.charCodeAt(i) & 0xFF);
+                }
+                return bytes;
+            }
+            if (Array.isArray(input)) return input;
+            if (input instanceof Uint8Array) return Array.from(input);
+            return [input & 0xFF];
+        }
+
+        function readU16(bytes, offset) {
+            return bytes[offset] | (bytes[offset + 1] << 8);
+        }
+
+        function readU32(bytes, offset) {
+            return bytes[offset] | (bytes[offset + 1] << 8) | (bytes[offset + 2] << 16) | (bytes[offset + 3] << 24);
+        }
+
+        function writeU16(bytes, offset, value) {
+            bytes[offset] = value & 0xFF;
+            bytes[offset + 1] = (value >> 8) & 0xFF;
+        }
+
+        function writeU32(bytes, offset, value) {
+            bytes[offset] = value & 0xFF;
+            bytes[offset + 1] = (value >> 8) & 0xFF;
+            bytes[offset + 2] = (value >> 16) & 0xFF;
+            bytes[offset + 3] = (value >> 24) & 0xFF;
+        }
+
+        function decodePacket(bytes) {
+            if (!bytes || bytes.length < 1) {
+                return { error: 'Empty packet' };
+            }
+
+            const header = bytes[0];
+            const version = (header & HEADER_VERSION_MASK) >> HEADER_VERSION_SHIFT;
+            const payloadType = (header & HEADER_PAYLOAD_MASK) >> HEADER_PAYLOAD_SHIFT;
+            const routeType = header & HEADER_ROUTE_MASK;
+
+            let offset = 1;
+            let transportCodes = null;
+
+            if (routeType === ROUTE_TYPE_TRANSPORT_FLOOD || routeType === ROUTE_TYPE_TRANSPORT_DIRECT) {
+                if (bytes.length < offset + 4) {
+                    return { error: 'Truncated transport codes' };
+                }
+                transportCodes = {
+                    code1: readU16(bytes, offset),
+                    code2: readU16(bytes, offset + 2)
+                };
+                offset += 4;
+            }
+
+            if (bytes.length < offset + 1) {
+                return { error: 'Truncated path length' };
+            }
+            const pathLengthByte = bytes[offset];
+            offset++;
+
+            const hopCount = pathLengthByte & PATH_HOP_COUNT_MASK;
+            const hashSizeCode = (pathLengthByte & PATH_HASH_SIZE_MASK) >> PATH_HASH_SIZE_SHIFT;
+            let hashSize = 1;
+            if (hashSizeCode === PATH_HASH_SIZE_2) hashSize = 2;
+            else if (hashSizeCode === PATH_HASH_SIZE_3) hashSize = 3;
+
+            const pathByteCount = hopCount * hashSize;
+            if (bytes.length < offset + pathByteCount) {
+                return { error: 'Truncated path' };
+            }
+
+            const path = [];
+            for (let i = 0; i < hopCount; i++) {
+                if (hashSize === 1) {
+                    path.push(bytes[offset + i]);
+                } else {
+                    path.push(readU16(bytes, offset + i * hashSize));
+                }
+            }
+            offset += pathByteCount;
+
+            const payload = bytes.slice(offset);
+
+            return {
+                version,
+                payloadType,
+                payloadName: PAYLOAD_NAMES[payloadType] || 'UNKNOWN',
+                routeType,
+                routeName: ROUTE_NAMES[routeType] || 'UNKNOWN',
+                transportCodes,
+                hopCount,
+                hashSize,
+                path,
+                payload,
+                raw: bytes
+            };
+        }
+
+        function encodePacket(obj) {
+            const header = (obj.version << HEADER_VERSION_SHIFT) |
+                           (obj.payloadType << HEADER_PAYLOAD_SHIFT) |
+                           obj.routeType;
+            let bytes = [header];
+
+            if (obj.routeType === ROUTE_TYPE_TRANSPORT_FLOOD || obj.routeType === ROUTE_TYPE_TRANSPORT_DIRECT) {
+                const tc1 = obj.transportCodes ? obj.transportCodes.code1 : 0;
+                const tc2 = obj.transportCodes ? obj.transportCodes.code2 : 0;
+                bytes.push(tc1 & 0xFF, (tc1 >> 8) & 0xFF, tc2 & 0xFF, (tc2 >> 8) & 0xFF);
+            }
+
+            const hopCount = obj.path ? obj.path.length : 0;
+            const hashSize = obj.hashSize || 1;
+            const hashSizeCode = hashSize === 1 ? PATH_HASH_SIZE_1 : (hashSize === 2 ? PATH_HASH_SIZE_2 : PATH_HASH_SIZE_3);
+            bytes.push((hashSizeCode << PATH_HASH_SIZE_SHIFT) | (hopCount & PATH_HOP_COUNT_MASK));
+
+            if (obj.path) {
+                for (const hash of obj.path) {
+                    if (hashSize === 1) {
+                        bytes.push(hash & 0xFF);
+                    } else {
+                        bytes.push(hash & 0xFF, (hash >> 8) & 0xFF);
+                    }
+                }
+            }
+
+            if (obj.payload) {
+                bytes = bytes.concat(obj.payload);
+            }
+
+            return bytes;
+        }
+
+        function hashPacket(bytes) {
+            let hash = 0;
+            for (let i = 0; i < bytes.length; i++) {
+                hash = ((hash << 5) - hash + bytes[i]) & 0xFFFFFFFF;
+            }
+            return hash >>> 0;
+        }
+
+        function formatPacket(packet) {
+            if (packet.error) return packet.error;
+            return `${packet.routeName} ${packet.payloadName} v${packet.version} hops:${packet.hopCount} ${packet.payload.length}B`;
+        }
+
+        // KISS framing
+        function kissEscape(bytes) {
+            const result = [];
+            for (const byte of bytes) {
+                if (byte === KISS_FEND) {
+                    result.push(KISS_FESC, KISS_TFEND);
+                } else if (byte === KISS_FESC) {
+                    result.push(KISS_FESC, KISS_TFESC);
+                } else {
+                    result.push(byte);
+                }
+            }
+            return result;
+        }
+
+        function kissUnescape(bytes) {
+            const result = [];
+            let i = 0;
+            while (i < bytes.length) {
+                if (bytes[i] === KISS_FESC && i + 1 < bytes.length) {
+                    if (bytes[i + 1] === KISS_TFEND) {
+                        result.push(KISS_FEND);
+                        i += 2;
+                    } else if (bytes[i + 1] === KISS_TFESC) {
+                        result.push(KISS_FESC);
+                        i += 2;
+                    } else {
+                        result.push(bytes[i]);
+                        i++;
+                    }
+                } else {
+                    result.push(bytes[i]);
+                    i++;
+                }
+            }
+            return result;
+        }
+
+        function buildFrame(type, data) {
+            const escaped = kissEscape(data);
+            return [KISS_FEND, type, ...escaped, KISS_FEND];
+        }
+
+        function buildDataFrame(packet) {
+            return buildFrame(KISS_CMD_DATA, packet);
+        }
+
+        function parseFrame(bytes) {
+            let i = 0;
+            const frames = [];
+            while (i < bytes.length) {
+                if (bytes[i] === KISS_FEND) {
+                    i++;
+                    if (i >= bytes.length) break;
+                    const type = bytes[i];
+                    i++;
+                    const data = [];
+                    while (i < bytes.length && bytes[i] !== KISS_FEND) {
+                        data.push(bytes[i]);
+                        i++;
+                    }
+                    if (i < bytes.length) {
+                        i++; // skip FEND
+                    }
+                    frames.push({ type, data: kissUnescape(data) });
+                } else {
+                    i++;
+                }
+            }
+            return frames;
+        }
+
+        // Traffic simulator
+        class SimNode {
+            constructor(hash, name, x, y) {
+                this.hash = hash;
+                this.name = name;
+                this.x = x;
+                this.y = y;
+                this.lastSeen = 0;
+                this.rssiHistory = [];
+                this.snrHistory = [];
+                this.packetCount = 0;
+            }
+        }
+
+        class MeshSimulator {
+            constructor() {
+                this.nodes = [];
+                this.time = 0;
+                this.packetId = 0;
+                this.floods = [];
+                this.initNodes();
+            }
+
+            initNodes() {
+                const names = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel'];
+                for (let i = 0; i < 8; i++) {
+                    const hash = 0x10 + i;
+                    const x = 0.15 + Math.random() * 0.7;
+                    const y = 0.15 + Math.random() * 0.7;
+                    this.nodes.push(new SimNode(hash, names[i], x, y));
+                }
+            }
+
+            tick() {
+                this.time++;
+                const packets = [];
+
+                // Random node sends a packet
+                if (Math.random() < 0.3) {
+                    const sender = this.nodes[Math.floor(Math.random() * this.nodes.length)];
+                    const isFlood = Math.random() < 0.6;
+                    const payloadType = this.randomPayloadType();
+
+                    const packet = {
+                        version: PAYLOAD_VERSION_1,
+                        payloadType,
+                        routeType: isFlood ? ROUTE_TYPE_FLOOD : ROUTE_TYPE_DIRECT,
+                        path: isFlood ? [] : [sender.hash],
+                        payload: this.generatePayload(payloadType, sender)
+                    };
+
+                    const bytes = encodePacket(packet);
+                    const metadata = {
+                        time: this.time,
+                        rssi: -80 - Math.floor(Math.random() * 30),
+                        snr: 5 - Math.floor(Math.random() * 10),
+                        sender: sender.hash,
+                        isFlood
+                    };
+
+                    packets.push({ bytes, metadata, decoded: decodePacket(bytes) });
+
+                    // Flood propagation
+                    if (isFlood) {
+                        this.propagateFlood(sender, packet, packets, 1);
+                    }
+                }
+
+                // Periodic adverts
+                if (this.time % 50 === 0) {
+                    const node = this.nodes[this.time % this.nodes.length];
+                    const advert = {
+                        version: PAYLOAD_VERSION_1,
+                        payloadType: PAYLOAD_TYPE_ADVERT,
+                        routeType: ROUTE_TYPE_FLOOD,
+                        path: [],
+                        payload: this.generateAdvert(node)
+                    };
+                    const bytes = encodePacket(advert);
+                    packets.push({
+                        bytes,
+                        metadata: {
+                            time: this.time,
+                            rssi: -75 - Math.floor(Math.random() * 20),
+                            snr: 8 - Math.floor(Math.random() * 5),
+                            sender: node.hash,
+                            isFlood: true
+                        },
+                        decoded: decodePacket(bytes)
+                    });
+                }
+
+                return packets;
+            }
+
+            propagateFlood(sender, packet, packets, hop) {
+                if (hop > 3) return;
+                const neighbors = this.getNeighbors(sender);
+                for (const neighbor of neighbors) {
+                    if (Math.random() < 0.7) {
+                        const propagated = {
+                            ...packet,
+                            path: [...packet.path, sender.hash]
+                        };
+                        const bytes = encodePacket(propagated);
+                        const dist = Math.sqrt(
+                            Math.pow(sender.x - neighbor.x, 2) +
+                            Math.pow(sender.y - neighbor.y, 2)
+                        );
+                        packets.push({
+                            bytes,
+                            metadata: {
+                                time: this.time + hop,
+                                rssi: -70 - Math.floor(dist * 100) - Math.floor(Math.random() * 10),
+                                snr: 10 - Math.floor(dist * 15) - Math.floor(Math.random() * 5),
+                                sender: neighbor.hash,
+                                isFlood: true,
+                                hop
+                            },
+                            decoded: decodePacket(bytes)
+                        });
+                        this.propagateFlood(neighbor, propagated, packets, hop + 1);
+                    }
+                }
+            }
+
+            getNeighbors(node) {
+                return this.nodes.filter(n => {
+                    if (n === node) return false;
+                    const dist = Math.sqrt(
+                        Math.pow(node.x - n.x, 2) +
+                        Math.pow(node.y - n.y, 2)
+                    );
+                    return dist < 0.35;
+                });
+            }
+
+            randomPayloadType() {
+                const r = Math.random();
+                if (r < 0.3) return PAYLOAD_TYPE_TXT_MSG;
+                if (r < 0.4) return PAYLOAD_TYPE_ACK;
+                if (r < 0.5) return PAYLOAD_TYPE_REQ;
+                if (r < 0.6) return PAYLOAD_TYPE_RESPONSE;
+                if (r < 0.7) return PAYLOAD_TYPE_CONTROL;
+                if (r < 0.8) return PAYLOAD_TYPE_ADVERT;
+                if (r < 0.9) return PAYLOAD_TYPE_GRP_TXT;
+                return PAYLOAD_TYPE_RAW_CUSTOM;
+            }
+
+            generatePayload(type, sender) {
+                switch (type) {
+                    case PAYLOAD_TYPE_TXT_MSG:
+                        return toBytes(`Hello from ${sender.name}`);
+                    case PAYLOAD_TYPE_ACK:
+                        return [0x00, 0x00, 0x00, 0x00];
+                    case PAYLOAD_TYPE_REQ:
+                        return [sender.hash, 0x00, 0x00, 0x00];
+                    case PAYLOAD_TYPE_RESPONSE:
+                        return [sender.hash, 0x00, 0x00, 0x00, 0x4F, 0x4B];
+                    case PAYLOAD_TYPE_CONTROL:
+                        return [0x00, 0x01];
+                    case PAYLOAD_TYPE_ADVERT:
+                        return this.generateAdvert(sender);
+                    case PAYLOAD_TYPE_GRP_TXT:
+                        return [0x00, 0x00, 0x00, ...toBytes('Group message')];
+                    default:
+                        return [Math.floor(Math.random() * 256), Math.floor(Math.random() * 256)];
+                }
+            }
+
+            generateAdvert(node) {
+                const pubkey = [];
+                for (let i = 0; i < 32; i++) pubkey.push(Math.floor(Math.random() * 256));
+                const timestamp = Math.floor(Date.now() / 1000);
+                const tsBytes = [];
+                writeU32(tsBytes, 0, timestamp);
+                const sig = [];
+                for (let i = 0; i < 64; i++) sig.push(Math.floor(Math.random() * 256));
+                const flags = 0x81; // has name, is chat node
+                const nameBytes = toBytes(node.name);
+                return [...pubkey, ...tsBytes, ...sig, flags, ...nameBytes];
+            }
+        }
+
+        // Processor
+        class Processor {
+            constructor() {
+                this.seenHashes = new Map();
+                this.nodes = new Map();
+                this.edges = new Map();
+                this.threads = new Map();
+                this.floods = new Map();
+                this.stats = {
+                    packets: 0,
+                    floods: 0,
+                    duplicates: 0,
+                    errors: 0
+                };
+                this.listeners = [];
+            }
+
+            onPacket(callback) {
+                this.listeners.push(callback);
+                return () => {
+                    this.listeners = this.listeners.filter(l => l !== callback);
+                };
+            }
+
+            process(bytes, metadata) {
+                this.stats.packets++;
+                const hash = hashPacket(bytes);
+
+                // Duplicate detection
+                if (this.seenHashes.has(hash)) {
+                    this.stats.duplicates++;
+                    return { duplicate: true, hash };
+                }
+                this.seenHashes.set(hash, metadata.time);
+
+                // Decode
+                const packet = decodePacket(bytes);
+                if (packet.error) {
+                    this.stats.errors++;
+                    return { error: packet.error };
+                }
+
+                // Track node
+                const senderHash = packet.path.length > 0 ? packet.path[0] : metadata.sender;
+                this.updateNode(senderHash, metadata);
+
+                // Track route
+                if (packet.path.length > 1) {
+                    for (let i = 0; i < packet.path.length - 1; i++) {
+                        this.updateEdge(packet.path[i], packet.path[i + 1]);
+                    }
+                }
+
+                // Track floods
+                if (packet.routeType === ROUTE_TYPE_FLOOD || packet.routeType === ROUTE_TYPE_TRANSPORT_FLOOD) {
+                    this.stats.floods++;
+                    this.trackFlood(hash, packet, metadata);
+                }
+
+                // Notify listeners
+                const event = {
+                    packet,
+                    metadata,
+                    hash,
+                    duplicate: false
+                };
+                for (const listener of this.listeners) {
+                    listener(event);
+                }
+
+                return event;
+            }
+
+            updateNode(hash, metadata) {
+                if (!this.nodes.has(hash)) {
+                    this.nodes.set(hash, {
+                        hash,
+                        name: `node-${hash.toString(16)}`,
+                        firstSeen: metadata.time,
+                        lastSeen: metadata.time,
+                        packetCount: 0,
+                        rssiHistory: [],
+                        snrHistory: [],
+                        hopCounts: []
+                    });
+                }
+                const node = this.nodes.get(hash);
+                node.lastSeen = metadata.time;
+                node.packetCount++;
+                node.rssiHistory.push(metadata.rssi);
+                node.snrHistory.push(metadata.snr);
+                if (node.rssiHistory.length > 20) node.rssiHistory.shift();
+                if (node.snrHistory.length > 20) node.snrHistory.shift();
+            }
+
+            updateEdge(from, to) {
+                const key = `${from}-${to}`;
+                if (!this.edges.has(key)) {
+                    this.edges.set(key, { from, to, count: 0 });
+                }
+                this.edges.get(key).count++;
+            }
+
+            trackFlood(hash, packet, metadata) {
+                if (!this.floods.has(hash)) {
+                    this.floods.set(hash, {
+                        hash,
+                        origin: packet.path.length > 0 ? packet.path[0] : metadata.sender,
+                        hops: [metadata.sender],
+                        time: metadata.time
+                    });
+                }
+                const flood = this.floods.get(hash);
+                if (!flood.hops.includes(metadata.sender)) {
+                    flood.hops.push(metadata.sender);
+                }
+            }
+
+            getNode(hash) {
+                return this.nodes.get(hash);
+            }
+
+            getNodes() {
+                return Array.from(this.nodes.values());
+            }
+
+            getEdges() {
+                return Array.from(this.edges.values());
+            }
+        }
+
+        // Airtime calculator
+        function symbolTime(sf, bw) {
+            return Math.pow(2, sf) / bw;
+        }
+
+        function payloadAirtime(sf, bw, cr, payloadBytes, implicitHeader = false) {
+            const sfEff = sf + (cr - 5);
+            let payloadSymbols = 8 + Math.max(
+                Math.ceil((8 * payloadBytes - 4 * sfEff + 28 + (implicitHeader ? 0 : 20)) / (4 * sfEff)) * sfEff,
+                0
+            ) / 4;
+            if (payloadSymbols < 0) payloadSymbols = 0;
+            return symbolTime(sf, bw) * payloadSymbols;
+        }
+
+        function preambleAirtime(sf, bw, preambleSymbols = 8) {
+            return symbolTime(sf, bw) * (preambleSymbols + 4.25);
+        }
+
+        function calculateAirtime(params) {
+            const { sf, bw, cr, payloadBytes, preambleSymbols = 8 } = params;
+            return preambleAirtime(sf, bw, preambleSymbols) + payloadAirtime(sf, bw, cr, payloadBytes);
+        }
+
+        function airtimeForPreset(preset, payloadBytes) {
+            return calculateAirtime({ ...preset, payloadBytes });
+        }
+
+        function formatAirtime(seconds) {
+            if (seconds < 0.001) return `${seconds * 1000000}μs`;
+            if (seconds < 1) return `${seconds * 1000}ms`;
+            return `${seconds}s`;
+        }
+
+        // Main application
+        let simulator = new MeshSimulator();
+        let processor = new Processor();
+        let isPlaying = true;
+        let speed = 1;
+        let lastTime = 0;
+        let packetFeed = [];
+        let signalData = [];
+        let utilizationData = [];
+
+        // Canvas contexts
+        let meshCanvas, meshCtx;
+        let utilCanvas, utilCtx;
+        let waterfallCanvas, waterfallCtx;
+
+        function init() {
+            meshCanvas = document.getElementById('mesh-canvas');
+            meshCtx = meshCanvas.getContext('2d');
+            utilCanvas = document.getElementById('util-canvas');
+            utilCtx = utilCanvas.getContext('2d');
+            waterfallCanvas = document.getElementById('waterfall-canvas');
+            waterfallCtx = waterfallCanvas.getContext('2d');
+
+            resizeCanvases();
+            window.addEventListener('resize', resizeCanvases);
+
+            processor.onPacket(handleProcessedPacket);
+
+            wireEvents();
+            requestAnimationFrame(animate);
+        }
+
+        function resizeCanvases() {
+            const mapPanel = meshCanvas.parentElement;
+            meshCanvas.width = mapPanel.clientWidth;
+            meshCanvas.height = mapPanel.clientHeight - 30;
+
+            const sigPanel = waterfallCanvas.parentElement;
+            waterfallCanvas.width = sigPanel.clientWidth - 10;
+            waterfallCanvas.height = sigPanel.clientHeight - 10;
+
+            utilCanvas.width = sigPanel.clientWidth / 2 - 10;
+            utilCanvas.height = sigPanel.clientHeight - 10;
+        }
+
+        function wireEvents() {
+            document.getElementById('btn-play').addEventListener('click', () => {
+                isPlaying = !isPlaying;
+                const indicator = document.getElementById('status-indicator');
+                indicator.className = `status ${isPlaying ? 'playing' : 'paused'}`;
+                indicator.textContent = isPlaying ? '● LIVE' : '● PAUSED';
+            });
+
+            document.getElementById('btn-step').addEventListener('click', stepSimulation);
+
+            document.getElementById('speed-select').addEventListener('change', (e) => {
+                speed = parseFloat(e.target.value);
+            });
+
+            document.getElementById('hex-close').addEventListener('click', () => {
+                document.getElementById('hex-inspector').style.display = 'none';
+            });
+
+            document.getElementById('filter-type').addEventListener('change', renderPacketFeed);
+            document.getElementById('filter-route').addEventListener('change', renderPacketFeed);
+            document.getElementById('search-input').addEventListener('input', renderPacketFeed);
+        }
+
+        function animate(timestamp) {
+            if (!lastTime) lastTime = timestamp;
+            const dt = (timestamp - lastTime) / 1000;
+            lastTime = timestamp;
+
+            if (isPlaying) {
+                tickSimulation(dt * speed);
+            }
+
+            drawMeshMap();
+            drawWaterfall();
+            drawUtilization();
+
+            requestAnimationFrame(animate);
+        }
+
+        function tickSimulation(dt) {
+            const packets = simulator.tick();
+            for (const pkt of packets) {
+                processor.process(pkt.bytes, pkt.metadata);
+            }
+            updateStats();
+        }
+
+        function stepSimulation() {
+            tickSimulation(0.1);
+        }
+
+        function handleProcessedPacket(event) {
+            packetFeed.unshift(event);
+            if (packetFeed.length > 100) packetFeed.pop();
+
+            // Update signal data
+            signalData.push({
+                time: event.metadata.time,
+                rssi: event.metadata.rssi,
+                snr: event.metadata.snr
+            });
+            if (signalData.length > 200) signalData.shift();
+
+            // Update utilization
+            utilizationData.push(1);
+            if (utilizationData.length > 100) utilizationData.shift();
+
+            renderPacketFeed();
+            updateNodeTable();
+        }
+
+        function updateStats() {
+            document.getElementById('stat-packets').textContent = processor.stats.packets;
+            document.getElementById('stat-nodes').textContent = processor.nodes.size;
+            document.getElementById('stat-floods').textContent = processor.stats.floods;
+            document.getElementById('stat-dupes').textContent = processor.stats.duplicates;
+        }
+
+        function matchesFilters(event) {
+            const typeFilter = document.getElementById('filter-type').value;
+            const routeFilter = document.getElementById('filter-route').value;
+            const search = document.getElementById('search-input').value.toLowerCase();
+
+            if (typeFilter !== 'all' && event.packet.payloadName.toLowerCase() !== typeFilter) {
+                return false;
+            }
+            if (routeFilter !== 'all') {
+                const isFlood = event.packet.routeType === ROUTE_TYPE_FLOOD ||
+                               event.packet.routeType === ROUTE_TYPE_TRANSPORT_FLOOD;
+                if (routeFilter === 'flood' && !isFlood) return false;
+                if (routeFilter === 'direct' && isFlood) return false;
+            }
+            if (search) {
+                const text = formatPacketForSearch(event).toLowerCase();
+                if (!text.includes(search)) return false;
+            }
+            return true;
+        }
+
+        function formatPacketForSearch(event) {
+            return `${event.packet.payloadName} ${event.packet.routeName} ${event.metadata.sender.toString(16)}`;
+        }
+
+        function renderPacketFeed() {
+            const feed = document.getElementById('packet-feed');
+            feed.innerHTML = '';
+
+            for (const event of packetFeed) {
+                if (!matchesFilters(event)) continue;
+
+                const row = document.createElement('div');
+                row.className = `packet-row ${event.duplicate ? 'duplicate' : ''}`;
+
+                const typeBadge = `<span class="badge type-${event.packet.payloadName.toLowerCase()}">${event.packet.payloadName}</span>`;
+                const routeBadge = `<span class="badge route-${event.packet.routeType === ROUTE_TYPE_FLOOD || event.packet.routeType === ROUTE_TYPE_TRANSPORT_FLOOD ? 'flood' : 'direct'}">${event.packet.routeName}</span>`;
+                const time = `<span class="time">T${event.metadata.time}</span>`;
+                const hops = `<span class="hops">hops:${event.packet.hopCount}</span>`;
+                const size = `<span class="size">${event.packet.payload.length}B</span>`;
+                const signal = `<span class="signal">RSSI:${event.metadata.rssi} SNR:${event.metadata.snr}</span>`;
+                const nodeId = `<span class="node-id">${event.metadata.sender.toString(16)}</span>`;
+
+                row.innerHTML = `${time} ${nodeId} ${typeBadge} ${routeBadge} ${hops} ${size} ${signal}`;
+                row.addEventListener('click', () => showHexInspector(event));
+                feed.appendChild(row);
+            }
+        }
+
+        function showHexInspector(event) {
+            const inspector = document.getElementById('hex-inspector');
+            const content = document.getElementById('hex-content');
+            inspector.style.display = 'flex';
+
+            let hexHtml = '<div class="hex-bytes">';
+            for (let i = 0; i < event.packet.raw.length; i++) {
+                const byte = event.packet.raw[i];
+                const field = getByteField(event.packet, i);
+                hexHtml += `<span class="hex-byte field-${field}">${byte.toString(16).padStart(2, '0')}</span>`;
+            }
+            hexHtml += '</div>';
+
+            let decodedHtml = '<div class="decoded-tree">';
+            decodedHtml += `<div class="tree-node"><span class="tree-key">header</span>: ${event.packet.raw[0].toString(16)}</div>`;
+            decodedHtml += `<div class="tree-node"><span class="tree-key">routeType</span>: ${event.packet.routeName}</div>`;
+            decodedHtml += `<div class="tree-node"><span class="tree-key">payloadType</span>: ${event.packet.payloadName}</div>`;
+            decodedHtml += `<div class="tree-node"><span class="tree-key">version</span>: ${event.packet.version}</div>`;
+            decodedHtml += `<div class="tree-node"><span class="tree-key">hopCount</span>: ${event.packet.hopCount}</div>`;
+            decodedHtml += `<div class="tree-node"><span class="tree-key">path</span>: [${event.packet.path.join(', ')}]</div>`;
+            decodedHtml += `<div class="tree-node"><span class="tree-key">payload</span>: ${event.packet.payload.length} bytes</div>`;
+            decodedHtml += '</div>';
+
+            content.innerHTML = hexHtml + decodedHtml;
+        }
+
+        function getByteField(packet, index) {
+            if (index === 0) return 'header';
+            if (packet.transportCodes && index <= 4) return 'transport';
+            if (index === 5) return 'path';
+            if (index < 5 + packet.hopCount * packet.hashSize) return 'path';
+            return 'payload';
+        }
+
+        function updateNodeTable() {
+            const table = document.getElementById('node-table');
+            table.innerHTML = '';
+
+            const nodes = processor.getNodes();
+            for (const node of nodes) {
+                const row = document.createElement('div');
+                row.className = 'node-row';
+
+                const hash = node.hash.toString(16).padStart(2, '0');
+                const sparkline = generateSparkline(node.rssiHistory);
+
+                row.innerHTML = `
+                    <span class="node-hash">${hash}</span>
+                    <span class="node-name">${node.name}</span>
+                    <span class="node-stats">${node.packetCount}pkts</span>
+                    ${sparkline}
+                `;
+                table.appendChild(row);
+            }
+        }
+
+        function generateSparkline(history) {
+            if (history.length < 2) return '<svg width="60" height="16" class="sparkline"></svg>';
+
+            const width = 60;
+            const height = 16;
+            const min = Math.min(...history);
+            const max = Math.max(...history);
+            const range = max - min || 1;
+
+            let path = '';
+            for (let i = 0; i < history.length; i++) {
+                const x = (i / (history.length - 1)) * width;
+                const y = height - ((history[i] - min) / range) * height;
+                path += (i === 0 ? 'M' : 'L') + `${x},${y}`;
+            }
+
+            return `<svg width="${width}" height="${height}" class="sparkline">
+                <path d="${path}" fill="none" stroke="#4a9eff" stroke-width="1"/>
+            </svg>`;
+        }
+
+        function drawMeshMap() {
+            const ctx = meshCtx;
+            const w = meshCanvas.width;
+            const h = meshCanvas.height;
+
+            ctx.clearRect(0, 0, w, h);
+
+            // Draw edges
+            const edges = processor.getEdges();
+            for (const edge of edges) {
+                const from = getNodePosition(edge.from);
+                const to = getNodePosition(edge.to);
+                if (from && to) {
+                    ctx.beginPath();
+                    ctx.moveTo(from.x, from.y);
+                    ctx.lineTo(to.x, to.y);
+                    ctx.strokeStyle = 'rgba(42, 58, 74, 0.5)';
+                    ctx.lineWidth = 1;
+                    ctx.stroke();
+                }
+            }
+
+            // Draw nodes
+            const nodes = processor.getNodes();
+            for (const node of nodes) {
+                const pos = getNodePosition(node.hash);
+                if (!pos) continue;
+
+                ctx.beginPath();
+                ctx.arc(pos.x, pos.y, 6, 0, Math.PI * 2);
+                ctx.fillStyle = '#4a9eff';
+                ctx.fill();
+                ctx.strokeStyle = '#0a0e14';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                // Node label
+                ctx.fillStyle = '#8899aa';
+                ctx.font = '9px monospace';
+                ctx.textAlign = 'center';
+                ctx.fillText(node.name, pos.x, pos.y + 16);
+            }
+
+            // Draw flood animations
+            const now = Date.now();
+            for (const [hash, flood] of processor.floods) {
+                if (now - flood.time > 3000) continue;
+                const progress = (now - flood.time) / 3000;
+                const origin = getNodePosition(flood.origin);
+                if (!origin) continue;
+
+                ctx.beginPath();
+                ctx.arc(origin.x, origin.y, 10 + progress * 50, 0, Math.PI * 2);
+                ctx.strokeStyle = `rgba(255, 74, 106, ${1 - progress})`;
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+        }
+
+        function getNodePosition(hash) {
+            const node = simulator.nodes.find(n => n.hash === hash);
+            if (!node) return null;
+            return {
+                x: node.x * meshCanvas.width,
+                y: node.y * meshCanvas.height
+            };
+        }
+
+        function drawWaterfall() {
+            const ctx = waterfallCtx;
+            const w = waterfallCanvas.width;
+            const h = waterfallCanvas.height;
+
+            // Shift existing content left
+            const imageData = ctx.getImageData(1, 0, w - 1, h);
+            ctx.putImageData(imageData, 0, 0);
+
+            // Draw new column
+            if (signalData.length > 0) {
+                const latest = signalData[signalData.length - 1];
+                const rssiNorm = (latest.rssi + 120) / 60; // normalize -120 to -60 dBm
+                const snrNorm = (latest.snr + 10) / 20; // normalize -10 to 10 dB
+
+                const r = Math.floor(rssiNorm * 255);
+                const g = Math.floor(snrNorm * 255);
+                const b = 50;
+
+                ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+                ctx.fillRect(w - 1, 0, 1, h);
+            }
+        }
+
+        function drawUtilization() {
+            const ctx = utilCtx;
+            const w = utilCanvas.width;
+            const h = utilCanvas.height;
+
+            ctx.clearRect(0, 0, w, h);
+
+            // Draw utilization bars
+            const barWidth = w / 100;
+            for (let i = 0; i < utilizationData.length; i++) {
+                const x = i * barWidth;
+                const barHeight = utilizationData[i] * h * 0.8;
+                ctx.fillStyle = utilizationData[i] > 0.5 ? '#ff4a6a' : '#4aff88';
+                ctx.fillRect(x, h - barHeight, barWidth - 1, barHeight);
+            }
+
+            // Grid lines
+            ctx.strokeStyle = 'rgba(42, 58, 74, 0.3)';
+            ctx.lineWidth = 1;
+            for (let y = 0; y < h; y += h / 4) {
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(w, y);
+                ctx.stroke();
+            }
+        }
+
+        // Start
+        init();
+    </script>
+</body>
+</html>
